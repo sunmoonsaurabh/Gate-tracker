@@ -1,0 +1,89 @@
+const KEY="gate27_tracker_v1";
+const defaultSubjects=[
+["Engineering Mathematics",["Linear algebra","Calculus","Differential equations","Probability and statistics","Numerical methods"]],
+["Engineering Mechanics",["Statics","Dynamics","Friction","Centroid and moment of inertia"]],
+["Strength of Materials",["Stress and strain","SFD and BMD","Bending and shear stress","Torsion","Deflection","Columns"]],
+["Structural Analysis",["Determinate structures","Trusses","Influence lines","Indeterminate structures","Slope deflection","Moment distribution"]],
+["Geotechnical Engineering",["Soil properties","Index properties","Permeability","Effective stress","Compaction","Consolidation","Shear strength","Earth pressure","Bearing capacity","Slope stability"]],
+["Fluid Mechanics",["Fluid properties","Hydrostatics","Fluid kinematics","Fluid dynamics","Dimensional analysis","Boundary layer","Pipe flow","Open channel flow"]],
+["Environmental Engineering",["Water demand","Water treatment","Wastewater treatment","Sewerage","Air pollution","Solid waste"]],
+["Transportation Engineering",["Highway materials","Geometric design","Traffic engineering","Pavement design","Railways","Airport engineering"]],
+["Surveying",["Measurements and errors","Compass surveying","Levelling","Traversing","Tacheometry","Curves","Photogrammetry"]],
+["RCC and Steel Structures",["Working stress and limit state","Flexure","Shear and bond","Columns","Footings","Steel tension members","Compression members","Beams","Connections"]],
+["Hydrology and Irrigation",["Hydrologic cycle","Precipitation","Runoff","Infiltration","Floods","Groundwater","Canals"," dams and reservoirs"]]
+];
+const today=()=>new Date().toLocaleDateString("en-CA");
+const dateObj=s=>new Date(s+"T12:00:00");
+const fmtDate=s=>dateObj(s).toLocaleDateString(undefined,{day:"2-digit",month:"short",year:"numeric"});
+const weekStart=d=>{let x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x};
+const dateKey=d=>{let x=new Date(d);return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0")};
+let state=load();
+function fresh(){return {weeklyTarget:21,dailyTarget:3,subjects:defaultSubjects.map(([name,topics])=>({name,topics:topics.map(t=>({name:t,status:"Not started"}))})),sessions:[],mocks:[]}}
+function load(){try{return {...fresh(),...JSON.parse(localStorage.getItem(KEY)||"{}")}}catch(e){return fresh()}}
+function save(){localStorage.setItem(KEY,JSON.stringify(state));render()}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function mins(arr){return arr.reduce((a,x)=>a+Number(x.minutes||0),0)}
+function hours(m){return Math.floor(m/60)+"h "+(m%60)+"m"}
+function toast(s){let t=document.getElementById("toast");t.textContent=s;t.style.display="block";setTimeout(()=>t.style.display="none",2200)}
+function weekSessions(offset=0){let start=weekStart(new Date());start.setDate(start.getDate()+offset*7);let end=new Date(start);end.setDate(end.getDate()+7);return state.sessions.filter(s=>{let d=dateObj(s.date);return d>=start&&d<end})}
+function daySessions(d=today()){return state.sessions.filter(s=>s.date===d)}
+function streakCount(){let n=0,d=new Date();while(true){let k=dateKey(d);if(mins(daySessions(k))>0){n++;d.setDate(d.getDate()-1)}else break}return n}
+function fillSelect(el,includeAll=false){if(!el)return;el.innerHTML=(includeAll?'<option value="all">All subjects</option>':"")+state.subjects.map(s=>`<option>${esc(s.name)}</option>`).join("")}
+function render(){
+ let now=today(),tm=mins(daySessions(now)),wm=mins(weekSessions()),wt=state.weeklyTarget*60;
+ document.getElementById("todayLabel").textContent=new Date().toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
+ document.getElementById("todayHours").textContent=hours(tm);document.getElementById("todayTargetText").textContent="Target: "+state.dailyTarget+"h";
+ document.getElementById("todayBar").style.width=Math.min(100,tm/(state.dailyTarget*60)*100)+"%";
+ document.getElementById("weekHours").textContent=(wm/60).toFixed(1)+"h";document.getElementById("weekTargetText").textContent="Target: "+state.weeklyTarget+"h";
+ document.getElementById("weekBar").style.width=Math.min(100,wm/wt*100)+"%";document.getElementById("weekPct").textContent=Math.round(wm/wt*100)+"%";document.getElementById("weekPctBar").style.width=Math.min(100,wm/wt*100)+"%";
+ document.getElementById("streak").textContent=streakCount()+" days";document.getElementById("deficit").textContent=(Math.max(0,wt-wm)/60).toFixed(1)+"h";
+ document.getElementById("weeklyTarget").value=state.weeklyTarget;document.getElementById("settingWeekly").value=state.weeklyTarget;document.getElementById("settingDaily").value=state.dailyTarget;
+ ["quickSubject","logSubject"].forEach(id=>fillSelect(document.getElementById(id)));fillSelect(document.getElementById("logFilter"),true);
+ const recent=[...state.sessions].sort((a,b)=>(b.date+b.id).localeCompare(a.date+a.id)).slice(0,4);
+ document.getElementById("recentSessions").innerHTML=recent.length?recent.map(sessionHTML).join(""):'<div class="empty">No sessions yet. Log your first study session.</div>';
+ let filter=document.getElementById("logFilter")?.value||"all";let logs=[...state.sessions].filter(s=>filter==="all"||s.subject===filter).sort((a,b)=>(b.date+b.id).localeCompare(a.date+a.id));
+ document.getElementById("allSessions").innerHTML=logs.length?logs.map(sessionHTML).join(""):'<div class="empty">No matching study sessions.</div>';
+ renderSubjects();renderAnalytics();
+}
+function sessionHTML(s){return `<div class="listitem"><div class="row"><strong>${esc(s.subject)}</strong><span class="small" style="color:var(--accent)">${hours(+s.minutes)}</span></div><div class="muted small">${esc(s.activity)} · ${fmtDate(s.date)}${s.topic?" · "+esc(s.topic):""}</div>${s.notes?`<div class="small" style="margin-top:4px">${esc(s.notes)}</div>`:""}<div class="row" style="justify-content:flex-end;margin-top:5px"><button class="btn secondary smallbtn" onclick="deleteSession('${s.id}')">Delete</button></div></div>`}
+window.deleteSession=id=>{if(confirm("Delete this study session?")){state.sessions=state.sessions.filter(s=>s.id!==id);save();toast("Session deleted")}};
+function renderSubjects(){
+ let selected=document.querySelector("#subjectTabs button.active")?.dataset.subject||state.subjects[0].name;
+ document.getElementById("subjectTabs").innerHTML=state.subjects.map(s=>`<button data-subject="${esc(s.name)}" class="${s.name===selected?"active":""}">${esc(s.name)}</button>`).join("");
+ document.querySelectorAll("#subjectTabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll("#subjectTabs button").forEach(x=>x.classList.remove("active"));b.classList.add("active");renderTopicPanel(b.dataset.subject)});
+ renderTopicPanel(selected);
+ document.getElementById("subjectTime").innerHTML=state.subjects.map(s=>{let m=mins(state.sessions.filter(x=>x.subject===s.name));return `<div class="subject"><div class="grow"><strong>${esc(s.name)}</strong><div class="progress"><i style="width:${Math.min(100,m/600*100)}%"></i></div></div><small>${(m/60).toFixed(1)}h</small></div>`}).join("");
+}
+function renderTopicPanel(name){
+ let s=state.subjects.find(x=>x.name===name)||state.subjects[0];if(!s)return;
+ let done=s.topics.filter(t=>t.status==="Completed").length,rev=s.topics.filter(t=>t.status==="Revise").length;
+ document.getElementById("topicPanel").innerHTML=`<div class="row"><div><h3>${esc(s.name)}</h3><span class="muted small">${done}/${s.topics.length} completed · ${rev} to revise</span></div><strong style="color:var(--accent)">${Math.round(done/Math.max(1,s.topics.length)*100)}%</strong></div><div class="progress" style="margin:10px 0 12px"><i style="width:${done/Math.max(1,s.topics.length)*100}%"></i></div>${s.topics.map((t,i)=>`<div class="subject"><div class="grow"><strong>${esc(t.name)}</strong></div><select data-topic="${i}" style="width:130px;padding:8px;font-size:12px"><option ${t.status==="Not started"?"selected":""}>Not started</option><option ${t.status==="In progress"?"selected":""}>In progress</option><option ${t.status==="Completed"?"selected":""}>Completed</option><option ${t.status==="Revise"?"selected":""}>Revise</option></select></div>`).join("")}`;
+ document.querySelectorAll("#topicPanel select[data-topic]").forEach(el=>el.onchange=()=>{s.topics[+el.dataset.topic].status=el.value;save();document.querySelector(`#subjectTabs button[data-subject="${CSS.escape(name)}"]`)?.classList.add("active")});
+}
+function renderAnalytics(){
+ let start=weekStart(new Date()),cells=[];start.setDate(start.getDate()-77);
+ for(let i=0;i<84;i++){let d=new Date(start);d.setDate(start.getDate()+i);let m=mins(daySessions(dateKey(d))),v=m===0?0:m<60?1:m<120?2:m<240?3:4;cells.push(`<div class="heatcell" data-v="${v}" title="${dateKey(d)}: ${hours(m)}"></div>`)}
+ document.getElementById("heatmap").innerHTML='<div class="heatlabels"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div><div class="heat">'+cells.join("")+'</div>';
+ let rows=[];for(let i=7;i>=0;i--){let arr=weekSessions(-i),m=mins(arr),d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7)-i*7);rows.push(`<tr><td>${dateKey(d)}</td><td>${(m/60).toFixed(1)}h</td><td>${Math.round(m/(state.weeklyTarget*60)*100)}%</td></tr>`)}
+ document.getElementById("weeklyTable").innerHTML=`<table><thead><tr><th>Week starting</th><th>Hours</th><th>Target</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
+ let acts=["Lecture","Concept study","PYQ practice","Revision","Mock test","Test analysis"];document.getElementById("activityBreakdown").innerHTML=acts.map(a=>{let m=mins(state.sessions.filter(s=>s.activity===a));return `<div class="subject"><div class="grow"><strong>${a}</strong><div class="progress"><i style="width:${Math.min(100,m/Math.max(60,mins(state.sessions))*100)}%"></i></div></div><small>${(m/60).toFixed(1)}h</small></div>`}).join("");
+ document.getElementById("mockList").innerHTML=state.mocks.length?state.mocks.slice().reverse().map(m=>`<div class="listitem"><div class="row"><strong>${esc(m.name)}</strong><strong style="color:var(--accent)">${m.score}/${m.outOf}</strong></div><div class="muted small">${fmtDate(m.date)} · ${m.accuracy!==""?m.accuracy+"% accuracy · ":""}${m.attempted||0} attempted</div><button class="btn secondary smallbtn" style="margin-top:6px" onclick="deleteMock('${m.id}')">Delete</button></div>`).join(""):'<div class="empty">No mock results recorded yet.</div>';
+}
+window.deleteMock=id=>{if(confirm("Delete this mock result?")){state.mocks=state.mocks.filter(x=>x.id!==id);save()}};
+function addSession(data){state.sessions.push({...data,id:Date.now().toString(36)+Math.random().toString(36).slice(2,6)});save();toast("Study session saved")}
+document.getElementById("quickForm").onsubmit=e=>{e.preventDefault();addSession({date:today(),subject:document.getElementById("quickSubject").value,minutes:+document.getElementById("quickMinutes").value,activity:document.getElementById("quickActivity").value,topic:document.getElementById("quickTopic").value,notes:""}) ;document.getElementById("quickTopic").value=""};
+document.getElementById("logForm").onsubmit=e=>{e.preventDefault();addSession({date:document.getElementById("logDate").value,minutes:+document.getElementById("logMinutes").value,subject:document.getElementById("logSubject").value,activity:document.getElementById("logActivity").value,topic:document.getElementById("logTopic").value,notes:document.getElementById("logNotes").value});e.target.reset();document.getElementById("logDate").value=today()};
+document.getElementById("logFilter").onchange=()=>{let f=document.getElementById("logFilter").value;let logs=[...state.sessions].filter(s=>f==="all"||s.subject===f).sort((a,b)=>(b.date+b.id).localeCompare(a.date+a.id));document.getElementById("allSessions").innerHTML=logs.length?logs.map(sessionHTML).join(""):'<div class="empty">No matching study sessions.</div>'};
+document.getElementById("saveTarget").onclick=()=>{state.weeklyTarget=+document.getElementById("weeklyTarget").value;state.dailyTarget=Math.max(1,Math.round(state.weeklyTarget/7*10)/10);save();toast("Weekly target updated")};
+document.getElementById("saveSettings").onclick=()=>{state.weeklyTarget=+document.getElementById("settingWeekly").value;state.dailyTarget=+document.getElementById("settingDaily").value;save();toast("Targets saved")};
+document.getElementById("mockForm").onsubmit=e=>{e.preventDefault();state.mocks.push({id:Date.now().toString(36),date:mockDate.value,name:mockName.value,score:+mockScore.value,outOf:+mockOutOf.value,accuracy:mockAccuracy.value,attempted:mockAttempted.value});save();e.target.reset();mockDate.value=today();toast("Mock result saved")};
+document.getElementById("exportBtn").onclick=()=>download("gate-2027-backup.json",JSON.stringify(state,null,2),"application/json");
+document.getElementById("csvBtn").onclick=()=>{let rows=[["Date","Subject","Duration minutes","Activity","Topic","Notes"],...state.sessions.map(s=>[s.date,s.subject,s.minutes,s.activity,s.topic,s.notes])];let csv=rows.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\n");download("gate-2027-study-log.csv",csv,"text/csv")};
+document.getElementById("importFile").onchange=async e=>{try{let x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.sessions)||!Array.isArray(x.subjects))throw Error();if(confirm("Import backup and replace current tracker data?")){state={...fresh(),...x};save();toast("Backup imported")}}catch(err){alert("Invalid backup file.")}e.target.value=""};
+document.getElementById("resetBtn").onclick=()=>{if(confirm("Delete ALL study logs, subject progress and mock results? This cannot be undone. Export a backup first if needed.")){state=fresh();save();toast("Tracker reset")}};
+function download(name,content,type){let a=document.createElement("a"),url=URL.createObjectURL(new Blob([content],{type}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>showView(b.dataset.view));
+document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>showView(b.dataset.go));
+function showView(id){document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id===id));document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.view===id));window.scrollTo(0,0)}
+document.getElementById("logDate").value=today();document.getElementById("mockDate").value=today();render();
+if("serviceWorker" in navigator && location.protocol!=="file:"){navigator.serviceWorker.register("./sw.js").catch(()=>{})}
